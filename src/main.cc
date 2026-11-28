@@ -1,41 +1,62 @@
 #include <cmath>
 #include <iostream>
 
-#include "fem/mesh_reader.hh"
-#include "fem/vtk_writer.hh"
-#include "hdnum.hh"
+#include "fem/mesh_reader.hh" // reads a .msh file and fills a Mesh object (defined in mesh.hh) for us to use here
+#include "fem/vtk_writer.hh" // writes the solution into a .vtk file for the visualization in ParaView
+#include "hdnum.hh"  // collects all modules of the hdnum library. We use Vector, SparseMatrix and the sparse LU solver
+
+
 
 int main(int argc, char** argv) {
+
+// Part 1: Access the input and prepare the objects
+
+
+  // Test whether the program has received a mesh file; if not, print how to use it and terminate
   if (argc < 2) {
     std::cerr << "Usage: " << argv[0] << " mesh.msh\n";
     return 1;
   }
-  //reading mesh from file
+
+  // Use a function from mesh_reader.hh to read the mesh, then give its points and triangles short names (references, nothing is copied)
+  
   const fem::Mesh mesh = fem::read_gmsh_msh(argv[1]);
   const auto& points = mesh.points;
   const auto& triangles = mesh.triangles;
+  
 
-  //right-hand side f(x, y)
+// Part 2: Create a few examples of f to test the program: Uncomment the version of f that you want to use and comment out the others.
 
-  //sine-square example
+  // First example for f, use with square.msh: f is a product of two sine functions -> the result should look like a hill with a square base
   /*
-  const double pi = std::acos(-1.0);
-  auto f = [pi](double x, double y) {
+  const double pi = std::acos(-1.0);  // We get pi as the arccos of -1
+  auto f = [pi](double x, double y) {   // Define f as a function which accepts x and y
     return 2.0 * pi * pi * std::sin(pi * x) * std::sin(pi * y);
   };
   */
   
-  //disk-example
+  // Second example for f, use with disk.msh: here f(x, y) = 4 is a constant function -> the result should look like a rotationally symmetric dome
   /*
   auto f = [](double, double) { return 4.0; };
   */
 
-  //l-example
+  // Third example for f, use with l_shape.msh: f is the negative Laplacian of a polynomial. The domain is L-shaped in the xy-plane, the result shows two hills and a valley
+  
+  // a) We define p(t) = t * (1-t) * (t-1/2)
   const auto p = [](double t) { return t * (1.0 - t) * (t - 0.5); };
+  
+  // b) We define p''(t) = 3 - 6t 
   const auto p_second = [](double t) { return 3.0 - 6.0 * t; };
+  
+  // c) Let u(x, y) = p(x) * p(y)
+
+  // d) Then, we define f = - Δu(x, y) = - (p''(x) * p(y) + p(x) * p''(y))
   auto f = [p, p_second](double x, double y) {
     return -(p_second(x) * p(y) + p(x) * p_second(y));
   };
+
+
+// Part 3
 
   std::cout << points.size() << " points, " << triangles.size() << " triangles\n";
 
