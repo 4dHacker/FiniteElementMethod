@@ -7,8 +7,13 @@
 
 #include "hdnum.hh"  // collects all modules of the hdnum library. We use Vector, SparseMatrix and the sparse LU solver
 
-#include <cassert> // for tests
 
+// Notes:
+// 1. In order to compile this file, use "cmake --build build" (after cloning, run "cmake -S . -B build" once before)
+// 2. In order to run the program, use "./build/fem2d meshes/l_shape_highres.msh results/l_shape.vtk"
+//    Note that the assembly takes 7ms while solving needs around 19s (i9-13900KF, though the LU decomposition only runs on a single core),
+//    which is why we would need an optimized solver
+// 3. In order to view the results in ParaView, use "paraview results/*.vtk"
 
 int main(int argc, char** argv) {
 
@@ -78,9 +83,13 @@ int main(int argc, char** argv) {
   // all three are lambda functions (therefore auto) and return the value of the plane at a point x of T_reference, as in Prof. Bastian's documentation
 
   // 3.4) Before we continue, let's check whether everything is correct: Each plane should be 1 at its own corner and 0 at the other two
-  assert(phi_0(T_reference[0]) == 1.0 && phi_0(T_reference[1]) == 0.0 && phi_0(T_reference[2]) == 0.0);     // Does phi_0 work?
-  assert(phi_1(T_reference[0]) == 0.0 && phi_1(T_reference[1]) == 1.0 && phi_1(T_reference[2]) == 0.0);     // Does phi_1 work?
-  assert(phi_2(T_reference[0]) == 0.0 && phi_2(T_reference[1]) == 0.0 && phi_2(T_reference[2]) == 1.0);     // Does phi_2 work?
+  const bool phi_0_works = phi_0(T_reference[0]) == 1.0 && phi_0(T_reference[1]) == 0.0 && phi_0(T_reference[2]) == 0.0;     // Does phi_0 work?
+  const bool phi_1_works = phi_1(T_reference[0]) == 0.0 && phi_1(T_reference[1]) == 1.0 && phi_1(T_reference[2]) == 0.0;     // Does phi_1 work?
+  const bool phi_2_works = phi_2(T_reference[0]) == 0.0 && phi_2(T_reference[1]) == 0.0 && phi_2(T_reference[2]) == 1.0;     // Does phi_2 work?
+  if (!(phi_0_works && phi_1_works && phi_2_works)) {
+    std::cerr << "Shape functions are wrong: each one must be 1 at its own corner and 0 at the other two\n";
+    return 1;
+  }
 
   // 3.5) Using our three phis, we define their gradients as arrays (mathematically they are constant vectors)
   const double Gradient_0[2] = {-1.0, -1.0};  // gradient of phi_0 = 1 - x_0 - x_1
