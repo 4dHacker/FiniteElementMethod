@@ -7,3 +7,4 @@ results/*
 .idea/
 .cache/
 compile_commands.json
+!Presentation_Examples/*.vtk
