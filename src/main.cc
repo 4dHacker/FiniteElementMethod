@@ -1,5 +1,5 @@
-#include <cmath>
-#include <iostream>
+#include <cmath>        // basic stuff
+#include <iostream>     // basic stuff
 
 #include "fem/mesh_reader.hh" // reads a .msh file and fills a Mesh object (defined in mesh.hh) for us to use here
 
