@@ -1,11 +1,9 @@
-#include <cmath>        // basic stuff
-#include <iostream>     // basic stuff
-
+#include <cmath>       
+#include <iostream>    
+#include <numbers>     
 #include "fem/mesh_reader.hh" // reads a .msh file and fills a Mesh object (defined in mesh.hh) for us to use here
-
 #include "fem/vtk_writer.hh" // writes the solution into a .vtk file for the visualization in ParaView
-
-#include "hdnum.hh"  // collects all modules of the hdnum library. We use Vector, SparseMatrix and the sparse LU solver
+#include "hdnum.hh"
 
 
 // Notes:
@@ -17,6 +15,40 @@
 
 // To do: put quadrature points etc into a container
 // Use sparsematrix.cc in fem2d/src
+
+
+
+// Example functions for f and the matching exact solutions u_exact (with -Δu = f, needed for the boundary condition and the error comparison)
+
+  constexpr double pi = std::numbers::pi;
+
+  // 2.1) First example, use with square.msh: f is a product of two sine functions -> the result should look like a hill with a square base
+  auto f_square = [](double x, double y) { return 2.0 * pi * pi * std::sin(pi * x) * std::sin(pi * y); };
+  auto u_square = [](double x, double y) { return std::sin(pi * x) * std::sin(pi * y); };
+
+  // 2.2) Second example, use with disk.msh: here f(x, y) = 4 is a constant function -> the result should look like a rotationally symmetric dome
+  auto f_disk = [](double, double) { return 4.0; };
+  auto u_disk = [](double x, double y) { return 1.0 - x * x - y * y; };  
+
+  // 2.3) Third example, use with l_shape.msh
+  // f is the negative Laplacian of a polynomial. The domain is L-shaped in the xy-plane, but the result shows two hills and a valley:
+  
+    // a) Define p(t) = t * (1-t) * (t-1/2)
+    const auto p = [](double t) { return t * (1.0 - t) * (t - 0.5); };
+    
+    // b) Define p''(t) = 3 - 6t 
+    const auto p_second = [](double t) { return 3.0 - 6.0 * t; };
+    
+    // c) Let u(x, y) = p(x) * p(y)
+    auto u_lshape = [](double x, double y) { return p(x) * p(y); };
+
+    // d) Then, define f = - Δu(x, y) = - (p''(x) * p(y) + p(x) * p''(y))
+    auto f_lshape = [](double x, double y) {
+      return -(p_second(x) * p(y) + p(x) * p_second(y));
+    };
+
+
+
 
 
 int main(int argc, char** argv) {
@@ -35,41 +67,12 @@ int main(int argc, char** argv) {
   const auto& triangles = mesh.triangles;
   
 
-// To do: Put all five (?) functions in front and use one example
-
-// Part 2: Create a few examples of f to test the program: Uncomment the version of f that you want to use and comment out the others.
-
-  // 2.1) First example for f, use with square.msh: f is a product of two sine functions -> the result should look like a hill with a square base
-  /* 
-  // to do: can also define pi with math function directly
-  const double pi = std::acos(-1.0);  // We get pi as the arccos of -1
-  
-  auto f = [pi](double x, double y) {   // Define f as a function which accepts x and y
-    return 2.0 * pi * pi * std::sin(pi * x) * std::sin(pi * y);
-  };
-  */
-  
-  // 2.2) Second example for f, use with disk.msh: here f(x, y) = 4 is a constant function -> the result should look like a rotationally symmetric dome
-  /*
-  auto f = [](double, double) { return 4.0; };
-  */
 
 // To do: Use exact solution as boundary condition
-  // 2.3) Third example for f, use with l_shape.msh
-  // f is the negative Laplacian of a polynomial. The domain is L-shaped in the xy-plane, but the result shows two hills and a valley:
+  // Choose one example: f and u_exact must belong together and match the mesh
+  auto f = f_lshape;
+  auto u_exact = u_lshape;
   
-    // a) We define p(t) = t * (1-t) * (t-1/2)
-    const auto p = [](double t) { return t * (1.0 - t) * (t - 0.5); };
-    
-    // b) We define p''(t) = 3 - 6t 
-    const auto p_second = [](double t) { return 3.0 - 6.0 * t; };
-    
-    // c) Let u(x, y) = p(x) * p(y)
-
-    // d) Then, we define f = - Δu(x, y) = - (p''(x) * p(y) + p(x) * p''(y))
-    auto f = [p, p_second](double x, double y) {
-      return -(p_second(x) * p(y) + p(x) * p_second(y));
-    };
 
   // 2.4) No matter which f we use, we need the diffusion coefficient K for -∇·(K(x) ∇u(x)) = f. 
   // We define it as 1, because all examples for f above were derived for K = 1.   

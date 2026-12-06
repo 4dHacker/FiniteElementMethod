@@ -1,0 +1,14 @@
+# define your compiler
+#CC         = clang++
+CC         = g++
+# compilation flags without GMP stuff
+CCFLAGS    = -I$(HDNUMPATH) -std=c++17 -Wno-psabi -O3
+# -DHDNUM_USE_SIMD -std=c++26 -fopenmp 
+# additional compilation flags for GMP
+GMPCCFLAGS = -DHDNUM_HAS_GMP=1 -I/opt/local/include
+CPFLOATCCFLAGS = -DHDNUM_HAS_CPFLOAT=1 -I../../cpfloat/build/include
+# linker flags without GMP stuff
+LFLAGS      = -lm -lpthread
+# additional GMP linker flags
+GMPLFLAGS   = -L/opt/local/lib -lgmpxx -lgmp
+CPFLOATLFLAGS = -L../../cpfloat/build/lib -lcpfloat -Wl,-rpath,../../cpfloat/build/lib

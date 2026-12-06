@@ -1,0 +1,246 @@
+#include <cmath>        // basic stuff
+#include <iostream>     // basic stuff
+
+#include "fem/mesh_reader.hh" // reads a .msh file and fills a Mesh object (defined in mesh.hh) for us to use here
+
+#include "fem/vtk_writer.hh" // writes the solution into a .vtk file for the visualization in ParaView
+
+#include "hdnum.hh"  // collects all modules of the hdnum library. We use Vector, SparseMatrix and the sparse LU solver
+
+
+// Notes:
+// 1. In order to compile this file, use "cmake --build build" (after cloning, run "cmake -S . -B build" once before)
+// 2. In order to run the program, use "./build/fem2d meshes/l_shape_highres.msh results/l_shape.vtk"
+//    Note that the assembly takes 7ms while solving needs around 19s (i9-13900KF, though the LU decomposition only runs on a single core),
+//    which is why we would need an optimized solver
+// 3. In order to view the results in ParaView, use "paraview results/*.vtk"
+
+int main(int argc, char** argv) {
+
+// Part 1: Access the input and prepare the objects
+
+  // a) Test whether the program has received a mesh file; if not, print how to use it and terminate
+  if (argc < 2) {
+    std::cerr << "Usage: " << argv[0] << " mesh.msh\n";
+    return 1;
+  }
+
+  // b) Use a function from mesh_reader.hh to read the mesh, then give its points and triangles short names
+  const fem::Mesh mesh = fem::read_gmsh_msh(argv[1]);
+  const auto& points = mesh.points;
+  const auto& triangles = mesh.triangles;
+  
+
+// Part 2: Create a few examples of f to test the program: Uncomment the version of f that you want to use and comment out the others.
+
+  // 2.1) First example for f, use with square.msh: f is a product of two sine functions -> the result should look like a hill with a square base
+  /*
+  const double pi = std::acos(-1.0);  // We get pi as the arccos of -1
+  auto f = [pi](double x, double y) {   // Define f as a function which accepts x and y
+    return 2.0 * pi * pi * std::sin(pi * x) * std::sin(pi * y);
+  };
+  */
+  
+  // 2.2) Second example for f, use with disk.msh: here f(x, y) = 4 is a constant function -> the result should look like a rotationally symmetric dome
+  /*
+  auto f = [](double, double) { return 4.0; };
+  */
+
+  // 2.3) Third example for f, use with l_shape.msh
+  // f is the negative Laplacian of a polynomial. The domain is L-shaped in the xy-plane, but the result shows two hills and a valley:
+  
+    // a) We define p(t) = t * (1-t) * (t-1/2)
+    const auto p = [](double t) { return t * (1.0 - t) * (t - 0.5); };
+    
+    // b) We define p''(t) = 3 - 6t 
+    const auto p_second = [](double t) { return 3.0 - 6.0 * t; };
+    
+    // c) Let u(x, y) = p(x) * p(y)
+
+    // d) Then, we define f = - Δu(x, y) = - (p''(x) * p(y) + p(x) * p''(y))
+    auto f = [p, p_second](double x, double y) {
+      return -(p_second(x) * p(y) + p(x) * p_second(y));
+    };
+
+  // 2.4) No matter which f we use, we need the diffusion coefficient K for -∇·(K(x) ∇u(x)) = f. 
+  // We define it as 1, because all examples for f above were derived for K = 1.   
+  // Attention: Do not change this value unless you also change the examples.
+  auto K = [](double, double) { return 1.0; };
+
+
+// Part 3: Prepare the matrix implementation: (1) Reference element, (2) shape functions and (3) quadrature on the reference element
+
+  // 3.1) Quick test: Output the number of points and triangles to check that the mesh was read correctly
+  std::cout << points.size() << " points, " << triangles.size() << " triangles\n";
+
+  // 3.2) Create a reference triangle "T_reference" with normalized corners (0, 0), (1, 0) and (0, 1) - our fixed reference element
+  const double T_reference[3][2] = {{0.0, 0.0}, {1.0, 0.0}, {0.0, 1.0}};
+
+  // 3.3) Create the shape functions as planes: phi_0, phi_1 and phi_2
+  auto phi_0 = [](const double x[2]) { return 1.0 - x[0] - x[1]; };
+  auto phi_1 = [](const double x[2]) { return x[0]; };
+  auto phi_2 = [](const double x[2]) { return x[1]; };
+  // all three are lambda functions (therefore auto) and return the value of the plane at a point x of T_reference, as in Prof. Bastian's documentation
+
+  // 3.4) Before we continue, let's check whether everything is correct: Each plane should be 1 at its own corner and 0 at the other two
+  const bool phi_0_works = phi_0(T_reference[0]) == 1.0 && phi_0(T_reference[1]) == 0.0 && phi_0(T_reference[2]) == 0.0;     // Does phi_0 work?
+  const bool phi_1_works = phi_1(T_reference[0]) == 0.0 && phi_1(T_reference[1]) == 1.0 && phi_1(T_reference[2]) == 0.0;     // Does phi_1 work?
+  const bool phi_2_works = phi_2(T_reference[0]) == 0.0 && phi_2(T_reference[1]) == 0.0 && phi_2(T_reference[2]) == 1.0;     // Does phi_2 work?
+  if (!(phi_0_works && phi_1_works && phi_2_works)) {
+    std::cerr << "Shape functions are wrong: each one must be 1 at its own corner and 0 at the other two\n";
+    return 1;
+  }
+
+  // 3.5) Using our three phis, we define their gradients as arrays (mathematically they are constant vectors)
+  const double Gradient_0[2] = {-1.0, -1.0};  // gradient of phi_0 = 1 - x_0 - x_1
+  const double Gradient_1[2] = { 1.0,  0.0};  // gradient of phi_1 = x_0
+  const double Gradient_2[2] = { 0.0,  1.0};  // gradient of phi_2 = x_1
+
+  // 3.6) Quadrature on the reference element: 
+  // The program can't calculate the integral of an arbitrary f exactly, so we need to approximate the integral calculation using sums
+
+    // a) First, define the three quadrature points and their weights
+    const double x_hat[3][2] = {{1.0 / 6.0, 1.0 / 6.0}, {2.0 / 3.0, 1.0 / 6.0}, {1.0 / 6.0, 2.0 / 3.0}};     // x_hat is an array and collects the points
+    const double w[3] = {1.0 / 6.0, 1.0 / 6.0, 1.0 / 6.0};      // w is an array and collects the weights
+
+    // b) Second, define the integral approximation: It is exact for polynomials up to degree 2
+    auto approximate_integral = [w](const double values[3]) {
+      return w[0] * values[0] + w[1] * values[1] + w[2] * values[2];
+    };
+
+
+// Part 4: The actual matrix implementation - Element assembly loop
+
+  // 4.1) Pre-evaluate the shape functions at the quadrature points: Phi[i][j] = phi_i(x_hat^j)
+  double Phi[3][3];
+  for (int j = 0; j < 3; j++) {
+    Phi[0][j] = phi_0(x_hat[j]);
+    Phi[1][j] = phi_1(x_hat[j]);
+    Phi[2][j] = phi_2(x_hat[j]);
+  }
+
+  // 4.2) Initialize A = 0 and b = 0 for Az = b, our linear system that approximates the solution of -∇·(K(x) ∇u(x)) = f
+  const std::size_t N = points.size();      // N counts and stores the number of points of the mesh
+  hdnum::SparseMatrix<double>::builder builder(N, N);      // SparseMatrix is an N x N matrix which only stores the values not equal to zero
+  hdnum::Vector<double> b(N, 0.0);      // b is initialized with 0
+  hdnum::Vector<double> z(N, 0.0);      // z is initialized with 0
+
+  // 4.3) Loop over all elements k = 0, ..., m-1
+  for (const auto& T : triangles) {
+    
+    // a) Extract the global coordinates of the corners of the element. T contains the global indices g(k,0), g(k,1), g(k,2)
+    const auto& y0 = points[T[0]];      // y^0 = x^{ g(k, 0) }
+    const auto& y1 = points[T[1]];      // y^1 = x^{ g(k, 1) }
+    const auto& y2 = points[T[2]];      // y^2 = x^{ g(k, 2) }
+
+    // b) Compute center of the element...
+    const double c[2] = {(y0[0] + y1[0] + y2[0]) / 3.0, (y0[1] + y1[1] + y2[1]) / 3.0};
+    
+    // ... and evaluate diffusion coefficient K_c = K(c)
+    const double K_c = K(c[0], c[1]);
+
+    // c) map from the reference triangle to the real one: mu_T(x_hat) = B_T x_hat + b_T
+    const double B_T[2][2] = {{y1[0] - y0[0], y2[0] - y0[0]},      // matrix B_T, its columns are the edges y^1 - y^0 and y^2 - y^0
+                              {y1[1] - y0[1], y2[1] - y0[1]}};
+    const double b_T[2] = {y0[0], y0[1]};                          // vector b_T = y^0, stored as an array
+
+    // d) Compute transposed inverse B_T^{-T} and determinant det B_T
+    
+      // d1) Compute the determinant of B_T
+      const double detBT = B_T[0][0] * B_T[1][1] - B_T[0][1] * B_T[1][0];
+      
+      // d2) Additional necessity in the code implementation: The corners must be counter-clockwise, otherwise det(B_T)
+      // is negative (and 0 for a degenerate triangle) -> This is checked here:
+      if (detBT <= 0.0) {  
+        std::cerr << "Triangle is degenerate or not counter-clockwise\n"; 
+        return 1;
+      }
+      
+      // d3) Compute transposed inverse, here for a 2x2 matrix:
+      // For B = (a b; c d) we use the formula B^-T = 1/det(B) (d -c; -b a)
+      const double B_T_transposed_inverse[2][2] = {{ B_T[1][1] / detBT, -B_T[1][0] / detBT},
+                                                   {-B_T[0][1] / detBT,  B_T[0][0] / detBT}};
+
+    // e) Compute transformed gradients and save the results in an array:  
+    const double TransformedGradients[3][2] = {
+
+      // G_0 = B_T^-T · Ĝ_0
+      {B_T_transposed_inverse[0][0] * Gradient_0[0] + B_T_transposed_inverse[0][1] * Gradient_0[1], 
+        B_T_transposed_inverse[1][0] * Gradient_0[0] + B_T_transposed_inverse[1][1] * Gradient_0[1]},
+      
+      // G_1 = B_T^-T · Ĝ_1
+      {B_T_transposed_inverse[0][0] * Gradient_1[0] + B_T_transposed_inverse[0][1] * Gradient_1[1], 
+        B_T_transposed_inverse[1][0] * Gradient_1[0] + B_T_transposed_inverse[1][1] * Gradient_1[1]},
+      
+      // G_2 = B_T^-T · Ĝ_2
+      {B_T_transposed_inverse[0][0] * Gradient_2[0] + B_T_transposed_inverse[0][1] * Gradient_2[1], 
+        B_T_transposed_inverse[1][0] * Gradient_2[0] + B_T_transposed_inverse[1][1] * Gradient_2[1]}};
+
+    // f) Compute entries of the element stiffness matrix: 
+    
+      // f1) The results are stored in an array
+      double E[3][3];     
+      
+      // f2) We use the formula E_ij = K (G_i · G_j) det(B_T) / 2 and implement it using a for-loop
+      for (int i = 0; i < 3; i++)     
+        for (int j = 0; j < 3; j++)
+          E[i][j] = K_c * (TransformedGradients[i][0] * TransformedGradients[j][0] 
+                          + TransformedGradients[i][1] * TransformedGradients[j][1]) 
+                    * detBT / 2.0;
+
+    // g) Compute contributions to right hand side vector:    
+    
+      // g1) Map the three quadrature points x_hat^j into the real triangle and evaluate f there. 
+      // We use the formula mu_T(x_hat^j) = B_T x_hat^j + b_T
+      double f_q[3];
+      for (int j = 0; j < 3; j++) {
+        const double xq = B_T[0][0] * x_hat[j][0] + B_T[0][1] * x_hat[j][1] + b_T[0];
+        const double yq = B_T[1][0] * x_hat[j][0] + B_T[1][1] * x_hat[j][1] + b_T[1];
+        f_q[j] = f(xq, yq);
+      }
+
+      // g2) Now we approximate the integral of f * phi_i times det(B_T).
+      // We use the formula r_i = sum_j w_j f(mu_T(x_hat^j)) Phi_ij det(B_T)
+      double r[3];
+      for (int i = 0; i < 3; i++) {
+        const double values[3] = {f_q[0] * Phi[i][0], f_q[1] * Phi[i][1], f_q[2] * Phi[i][2]};
+        r[i] = approximate_integral(values) * detBT;      // using approximate_integral() from 3.f2)
+      }
+
+    // h) Scatter element contributions to the (global) matrix and right hand side
+    for (int i = 0; i < 3; i++) {
+      b[T[i]] += r[i];
+      for (int j = 0; j < 3; j++)
+        builder[T[i]][T[j]] += E[i][j];
+    }
+  }
+
+  // 4.4) Bonus: Dirichlet boundary condition u = 0: For every point i on the boundary, we replace its equation by z_i = 0
+  const auto& on_boundary = mesh.on_boundary;      // on_boundary[i] is true if point i lies on the boundary
+
+  for (std::size_t i = 0; i < N; i++) {
+    if (on_boundary[i]) {
+      b[i] = 0.0;                                   // right hand side of the new equation z_i = 0
+      for (auto& [j, value] : builder[i]) {         // go through all entries a_ij of row i that are not zero
+        value = 0.0;                                // set a_ij = 0 (row i) ...
+        builder[j][i] = 0.0;                        // ... and a_ji = 0 (column i), so that A stays symmetric.
+      }                                             //     This is allowed, because z_i = 0 contributes nothing to the other equations anyway
+      builder[i][i] = 1.0;                          // a_ii = 1, so row i now reads 1 * z_i = 0
+    }
+  }
+
+  // 4.5) Build the final sparse matrix A from the collected entries
+  auto A = builder.build();
+
+
+// Part 5: Solve the linear system. Done with AI   
+
+  // 5.1) solving A z = b via sparse LU decomposition
+  auto LU = hdnum::sparseLUDecomposition(A);
+  z = hdnum::sparseLUSolver(LU, b);
+
+  // 5.2) writing solution for ParaView
+  const std::string output = argc > 2 ? argv[2] : "results/squaresolution.vtk";
+  fem::write_vtk(output, mesh, z);
+  std::cout << "Solution written to " << output << "\n";
+}
