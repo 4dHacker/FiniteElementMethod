@@ -15,6 +15,10 @@
 //    which is why we would need an optimized solver
 // 3. In order to view the results in ParaView, use "paraview results/*.vtk"
 
+// To do: put quadrature points etc into a container
+// Use sparsematrix.cc in fem2d/src
+
+
 int main(int argc, char** argv) {
 
 // Part 1: Access the input and prepare the objects
@@ -31,11 +35,15 @@ int main(int argc, char** argv) {
   const auto& triangles = mesh.triangles;
   
 
+// To do: Put all five (?) functions in front and use one example
+
 // Part 2: Create a few examples of f to test the program: Uncomment the version of f that you want to use and comment out the others.
 
   // 2.1) First example for f, use with square.msh: f is a product of two sine functions -> the result should look like a hill with a square base
-  /*
+  /* 
+  // to do: can also define pi with math function directly
   const double pi = std::acos(-1.0);  // We get pi as the arccos of -1
+  
   auto f = [pi](double x, double y) {   // Define f as a function which accepts x and y
     return 2.0 * pi * pi * std::sin(pi * x) * std::sin(pi * y);
   };
@@ -46,6 +54,7 @@ int main(int argc, char** argv) {
   auto f = [](double, double) { return 4.0; };
   */
 
+// To do: Use exact solution as boundary condition
   // 2.3) Third example for f, use with l_shape.msh
   // f is the negative Laplacian of a polynomial. The domain is L-shaped in the xy-plane, but the result shows two hills and a valley:
   
@@ -108,6 +117,7 @@ int main(int argc, char** argv) {
       return w[0] * values[0] + w[1] * values[1] + w[2] * values[2];
     };
 
+// to do: variable implementation in hdnum? hdnum vectors, not built in arrays (or arrays in general), initializers, constructors
 
 // Part 4: The actual matrix implementation - Element assembly loop
 
@@ -155,7 +165,7 @@ int main(int argc, char** argv) {
         std::cerr << "Triangle is degenerate or not counter-clockwise\n"; 
         return 1;
       }
-      
+      //to do:  use dense matrix from hdnum to seperate it from sparse matrix, then a times x
       // d3) Compute transposed inverse, here for a 2x2 matrix:
       // For B = (a b; c d) we use the formula B^-T = 1/det(B) (d -c; -b a)
       const double B_T_transposed_inverse[2][2] = {{ B_T[1][1] / detBT, -B_T[1][0] / detBT},
@@ -181,6 +191,11 @@ int main(int argc, char** argv) {
       // f1) The results are stored in an array
       double E[3][3];     
       
+      // to do: use scalar product from hdnum
+      // to do: have in a loop that goes over quadrature points and make gradients more general, not just
+      // for this constant case, diffusion coefficient also could be variable, so evaluate
+      // everything with quadrature points; local stiffness matrix in the end
+
       // f2) We use the formula E_ij = K (G_i · G_j) det(B_T) / 2 and implement it using a for-loop
       for (int i = 0; i < 3; i++)     
         for (int j = 0; j < 3; j++)
@@ -207,6 +222,7 @@ int main(int argc, char** argv) {
         r[i] = approximate_integral(values) * detBT;      // using approximate_integral() from 3.f2)
       }
 
+    // To do: First build matrix, then access matrix with operator brackets
     // h) Scatter element contributions to the (global) matrix and right hand side
     for (int i = 0; i < 3; i++) {
       b[T[i]] += r[i];
@@ -218,9 +234,12 @@ int main(int argc, char** argv) {
   // 4.4) Bonus: Dirichlet boundary condition u = 0: For every point i on the boundary, we replace its equation by z_i = 0
   const auto& on_boundary = mesh.on_boundary;      // on_boundary[i] is true if point i lies on the boundary
 
+  // To do: Won't be necessary when matrix has been built, loop over rows of matrix and columns 
   for (std::size_t i = 0; i < N; i++) {
     if (on_boundary[i]) {
       b[i] = 0.0;                                   // right hand side of the new equation z_i = 0
+      // To do: Replaced by matrix (and only over non zero elements) -> also, we loop over row and matrix gives index instead of us using indices manually
+      // To do: Use sparse matrix example
       for (auto& [j, value] : builder[i]) {         // go through all entries a_ij of row i that are not zero
         value = 0.0;                                // set a_ij = 0 (row i) ...
         builder[j][i] = 0.0;                        // ... and a_ji = 0 (column i), so that A stays symmetric.
