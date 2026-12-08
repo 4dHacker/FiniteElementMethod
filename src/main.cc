@@ -98,7 +98,8 @@ int main(int argc, char** argv) {
   auto phi_0 = [](const auto& x) { return 1.0 - x[0] - x[1]; };
   auto phi_1 = [](const auto& x) { return x[0]; };
   auto phi_2 = [](const auto& x) { return x[1]; };
-  // all three are lambda functions (therefore auto) and return the value of the plane at a point x of T_reference, as in Prof. Bastian's documentation
+  // all three are lambda functions (therefore auto) and return the value of the plane at a point x of T_reference
+  
 
   // 3.4) Before we continue, let's check whether everything is correct: Each plane should be 1 at its own corner and 0 at the other two
   const bool phi_0_works = phi_0(T_reference[0]) == 1.0 && phi_0(T_reference[1]) == 0.0 && phi_0(T_reference[2]) == 0.0;     // Does phi_0 work?
@@ -123,14 +124,13 @@ int main(int argc, char** argv) {
 
     // b) Second, define the integral approximation: It is exact for polynomials up to degree 2
     const std::size_t n_quad = x_hat.rowsize();
-    auto approximate_integral = [&w, n_quad](const double values[]) {
+    auto approximate_integral = [&w, n_quad](const hdnum::Vector<double>& values) {
       double sum = 0.0;
       for (std::size_t q = 0; q < n_quad; q++)
         sum += w[q] * values[q];
       return sum;
     };
 
-// to do: variable implementation in hdnum? hdnum vectors, not built in arrays (or arrays in general), initializers, constructors
 
 // Part 4: The actual matrix implementation - Element assembly loop
 
