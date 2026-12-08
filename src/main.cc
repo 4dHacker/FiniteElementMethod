@@ -21,21 +21,21 @@
 
 
 
-// Example functions for f and the matching exact solutions u_exact (with -Δu = f, needed for the boundary condition and the error comparison)
+// Part 0: Example functions for f and the matching exact solutions u_exact (with -Δu = f, needed for the boundary condition and the error comparison)
 
   constexpr double pi = std::numbers::pi;
 
-  // 2.1) First example, use with square.msh: f is a product of two sine functions -> the result should look like a hill with a square base
+  // 0.1) First example, use with square.msh: f is a product of two sine functions -> the result should look like a hill with a square base
   auto f_square = [](double x, double y) { return 2.0 * pi * pi * std::sin(pi * x) * std::sin(pi * y); };
   auto u_square = [](double x, double y) { return std::sin(pi * x) * std::sin(pi * y); };
   auto g_square = u_square;
 
-  // 2.2) Second example, use with disk.msh: here f(x, y) = 4 is a constant function -> the result should look like a rotationally symmetric dome
+  // 0.2) Second example, use with disk.msh: here f(x, y) = 4 is a constant function -> the result should look like a rotationally symmetric dome
   auto f_disk = [](double, double) { return 4.0; };
   auto u_disk = [](double x, double y) { return 1.0 - x * x - y * y; };  
   auto g_disk = u_disk;
 
-  // 2.3) Third example, use with l_shape.msh
+  // 0.3) Third example, use with l_shape.msh
   // f is the negative Laplacian of a polynomial. The domain is L-shaped in the xy-plane, but the result shows two hills and a valley:
   
     // a) Define p(t) = t * (1-t) * (t-1/2)
@@ -46,7 +46,9 @@
     
     // c) Let u(x, y) = p(x) * p(y)
     auto u_lshape = [](double x, double y) { return p(x) * p(y); };
-    auto g_lshape = u_lshape;     // In this example, g as boundary conditions is the exact solution u, but thats not a given
+    auto g_lshape = u_lshape;     // In this example, the boundary values g are taken from the exact solution u, but that's not a given
+
+    std::optional<std::function<double(double, double)>> u_exact = u_lshape;    // exact solution for the error comparison; if unknown, write u_exact = std::nullopt;
 
     // d) Then, define f = - Δu(x, y) = - (p''(x) * p(y) + p(x) * p''(y))
     auto f_lshape = [](double x, double y) {
@@ -75,17 +77,13 @@ int main(int argc, char** argv) {
   
 
 
-// To do: Use exact solution as boundary condition
   
-// Part 2: General definitions
+// Part 2: Enter f, g and K here in this Code. K can become variable as we assess it with the quadrature points
   auto f = f_lshape;
   auto g = g_lshape;
   std::optional<std::function<double(double, double)>> u_exact = u_lshape;    // If not using one of the examples from Part 0, then give the exact solution here
-  auto K = [](double, double) { return 1.0; };
-  // 2.4) No matter which f we use, we need the diffusion coefficient K for -∇·(K(x) ∇u(x)) = f. 
-  // We define it as 1, because all examples for f above were derived for K = 1.   
-  // Attention: Do not change this value unless you also change the examples.
-  
+  auto K = [](double, double) { return 1.0; };      // diffusion coefficient K for -∇·(K(x) ∇u(x)) = f, here set as 1
+
 
 
 // Part 3: Prepare the matrix implementation: (1) Reference element, (2) shape functions and (3) quadrature on the reference element
@@ -94,12 +92,12 @@ int main(int argc, char** argv) {
   std::cout << points.size() << " points, " << triangles.size() << " triangles\n";
 
   // 3.2) Create a reference triangle "T_reference" with normalized corners (0, 0), (1, 0) and (0, 1) - our fixed reference element
-  const double T_reference[3][2] = {{0.0, 0.0}, {1.0, 0.0}, {0.0, 1.0}};
+  const hdnum::DenseMatrix<double> T_reference = {{0.0, 0.0}, {1.0, 0.0}, {0.0, 1.0}};
 
   // 3.3) Create the shape functions as planes: phi_0, phi_1 and phi_2
-  auto phi_0 = [](const double x[2]) { return 1.0 - x[0] - x[1]; };
-  auto phi_1 = [](const double x[2]) { return x[0]; };
-  auto phi_2 = [](const double x[2]) { return x[1]; };
+  auto phi_0 = [](const auto& x) { return 1.0 - x[0] - x[1]; };
+  auto phi_1 = [](const auto& x) { return x[0]; };
+  auto phi_2 = [](const auto& x) { return x[1]; };
   // all three are lambda functions (therefore auto) and return the value of the plane at a point x of T_reference, as in Prof. Bastian's documentation
 
   // 3.4) Before we continue, let's check whether everything is correct: Each plane should be 1 at its own corner and 0 at the other two
@@ -111,21 +109,25 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  // 3.5) Using our three phis, we define their gradients as arrays (mathematically they are constant vectors)
-  const double Gradient_0[2] = {-1.0, -1.0};  // gradient of phi_0 = 1 - x_0 - x_1
-  const double Gradient_1[2] = { 1.0,  0.0};  // gradient of phi_1 = x_0
-  const double Gradient_2[2] = { 0.0,  1.0};  // gradient of phi_2 = x_1
+  // 3.5) Using our three phi values, we define their gradients: (mathematically they are constant vectors)
+  const hdnum::DenseMatrix<double> Gradients = {{-1.0, -1.0},   // gradient of phi_0 = 1 - x_0 - x_1
+                                                 { 1.0,  0.0},   // gradient of phi_1 = x_0
+                                                 { 0.0,  1.0}};  // gradient of phi_2 = x_1
 
   // 3.6) Quadrature on the reference element: 
   // The program can't calculate the integral of an arbitrary f exactly, so we need to approximate the integral calculation using sums
 
     // a) First, define the three quadrature points and their weights
-    const double x_hat[3][2] = {{1.0 / 6.0, 1.0 / 6.0}, {2.0 / 3.0, 1.0 / 6.0}, {1.0 / 6.0, 2.0 / 3.0}};     // x_hat is an array and collects the points
-    const double w[3] = {1.0 / 6.0, 1.0 / 6.0, 1.0 / 6.0};      // w is an array and collects the weights
+    const hdnum::DenseMatrix<double> x_hat = {{1.0 / 6.0, 1.0 / 6.0}, {2.0 / 3.0, 1.0 / 6.0}, {1.0 / 6.0, 2.0 / 3.0}};     // x_hat is an array and collects the points
+    const hdnum::Vector<double> w = {1.0 / 6.0, 1.0 / 6.0, 1.0 / 6.0};      // w is an array and collects the weights
 
     // b) Second, define the integral approximation: It is exact for polynomials up to degree 2
-    auto approximate_integral = [w](const double values[3]) {
-      return w[0] * values[0] + w[1] * values[1] + w[2] * values[2];
+    const std::size_t n_quad = x_hat.rowsize();
+    auto approximate_integral = [&w, n_quad](const double values[]) {
+      double sum = 0.0;
+      for (std::size_t q = 0; q < n_quad; q++)
+        sum += w[q] * values[q];
+      return sum;
     };
 
 // to do: variable implementation in hdnum? hdnum vectors, not built in arrays (or arrays in general), initializers, constructors
@@ -186,16 +188,16 @@ int main(int argc, char** argv) {
     const double TransformedGradients[3][2] = {
 
       // G_0 = B_T^-T · Ĝ_0
-      {B_T_transposed_inverse[0][0] * Gradient_0[0] + B_T_transposed_inverse[0][1] * Gradient_0[1], 
-        B_T_transposed_inverse[1][0] * Gradient_0[0] + B_T_transposed_inverse[1][1] * Gradient_0[1]},
+      {B_T_transposed_inverse[0][0] * Gradients[0][0] + B_T_transposed_inverse[0][1] * Gradients[0][1], 
+        B_T_transposed_inverse[1][0] * Gradients[0][0] + B_T_transposed_inverse[1][1] * Gradients[0][1]},
       
       // G_1 = B_T^-T · Ĝ_1
-      {B_T_transposed_inverse[0][0] * Gradient_1[0] + B_T_transposed_inverse[0][1] * Gradient_1[1], 
-        B_T_transposed_inverse[1][0] * Gradient_1[0] + B_T_transposed_inverse[1][1] * Gradient_1[1]},
+      {B_T_transposed_inverse[0][0] * Gradients[1][0] + B_T_transposed_inverse[0][1] * Gradients[1][1], 
+        B_T_transposed_inverse[1][0] * Gradients[1][0] + B_T_transposed_inverse[1][1] * Gradients[1][1]},
       
       // G_2 = B_T^-T · Ĝ_2
-      {B_T_transposed_inverse[0][0] * Gradient_2[0] + B_T_transposed_inverse[0][1] * Gradient_2[1], 
-        B_T_transposed_inverse[1][0] * Gradient_2[0] + B_T_transposed_inverse[1][1] * Gradient_2[1]}};
+      {B_T_transposed_inverse[0][0] * Gradients[2][0] + B_T_transposed_inverse[0][1] * Gradients[2][1], 
+        B_T_transposed_inverse[1][0] * Gradients[2][0] + B_T_transposed_inverse[1][1] * Gradients[2][1]}};
 
     // f) Compute entries of the element stiffness matrix: 
     
