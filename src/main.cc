@@ -1,6 +1,9 @@
 #include <cmath>       
 #include <iostream>    
 #include <numbers>     
+#include <algorithm>
+#include <functional>
+#include <optional>
 #include "fem/mesh_reader.hh" // reads a .msh file and fills a Mesh object (defined in mesh.hh) for us to use here
 #include "fem/vtk_writer.hh" // writes the solution into a .vtk file for the visualization in ParaView
 #include "hdnum.hh"
@@ -25,10 +28,12 @@
   // 2.1) First example, use with square.msh: f is a product of two sine functions -> the result should look like a hill with a square base
   auto f_square = [](double x, double y) { return 2.0 * pi * pi * std::sin(pi * x) * std::sin(pi * y); };
   auto u_square = [](double x, double y) { return std::sin(pi * x) * std::sin(pi * y); };
+  auto g_square = u_square;
 
   // 2.2) Second example, use with disk.msh: here f(x, y) = 4 is a constant function -> the result should look like a rotationally symmetric dome
   auto f_disk = [](double, double) { return 4.0; };
   auto u_disk = [](double x, double y) { return 1.0 - x * x - y * y; };  
+  auto g_disk = u_disk;
 
   // 2.3) Third example, use with l_shape.msh
   // f is the negative Laplacian of a polynomial. The domain is L-shaped in the xy-plane, but the result shows two hills and a valley:
@@ -41,6 +46,7 @@
     
     // c) Let u(x, y) = p(x) * p(y)
     auto u_lshape = [](double x, double y) { return p(x) * p(y); };
+    auto g_lshape = u_lshape;     // In this example, g as boundary conditions is the exact solution u, but thats not a given
 
     // d) Then, define f = - Δu(x, y) = - (p''(x) * p(y) + p(x) * p''(y))
     auto f_lshape = [](double x, double y) {
@@ -57,7 +63,7 @@ int main(int argc, char** argv) {
 
   // a) Test whether the program has received a mesh file; if not, print how to use it and terminate
   if (argc < 2) {
-    std::cerr << "Usage: " << argv[0] << " mesh.msh\n";
+    std::cerr << "Usage: " << argv[0] << " mesh.msh [output.vtk]\n";
     return 1;
   }
 
@@ -65,19 +71,21 @@ int main(int argc, char** argv) {
   const fem::Mesh mesh = fem::read_gmsh_msh(argv[1]);
   const auto& points = mesh.points;
   const auto& triangles = mesh.triangles;
+  const auto& on_boundary = mesh.on_boundary;      // on_boundary[i] is true if point i lies on the boundary
   
 
 
 // To do: Use exact solution as boundary condition
-  // Choose one example: f and u_exact must belong together and match the mesh
-  auto f = f_lshape;
-  auto u_exact = u_lshape;
   
-
+// Part 2: General definitions
+  auto f = f_lshape;
+  auto g = g_lshape;
+  std::optional<std::function<double(double, double)>> u_exact = u_lshape;    // If not using one of the examples from Part 0, then give the exact solution here
+  auto K = [](double, double) { return 1.0; };
   // 2.4) No matter which f we use, we need the diffusion coefficient K for -∇·(K(x) ∇u(x)) = f. 
   // We define it as 1, because all examples for f above were derived for K = 1.   
   // Attention: Do not change this value unless you also change the examples.
-  auto K = [](double, double) { return 1.0; };
+  
 
 
 // Part 3: Prepare the matrix implementation: (1) Reference element, (2) shape functions and (3) quadrature on the reference element
@@ -235,15 +243,15 @@ int main(int argc, char** argv) {
   }
 
   // 4.4) Bonus: Dirichlet boundary condition u = 0: For every point i on the boundary, we replace its equation by z_i = 0
-  const auto& on_boundary = mesh.on_boundary;      // on_boundary[i] is true if point i lies on the boundary
 
   // To do: Won't be necessary when matrix has been built, loop over rows of matrix and columns 
   for (std::size_t i = 0; i < N; i++) {
     if (on_boundary[i]) {
-      b[i] = 0.0;                                   // right hand side of the new equation z_i = 0
+      b[i] = g(points[i][0], points[i][1]);         // right hand side of the new equation z_i = 0
       // To do: Replaced by matrix (and only over non zero elements) -> also, we loop over row and matrix gives index instead of us using indices manually
       // To do: Use sparse matrix example
       for (auto& [j, value] : builder[i]) {         // go through all entries a_ij of row i that are not zero
+        if (j != i) b[j] -= builder[j][i] * b[i];
         value = 0.0;                                // set a_ij = 0 (row i) ...
         builder[j][i] = 0.0;                        // ... and a_ji = 0 (column i), so that A stays symmetric.
       }                                             //     This is allowed, because z_i = 0 contributes nothing to the other equations anyway
@@ -265,4 +273,11 @@ int main(int argc, char** argv) {
   const std::string output = argc > 2 ? argv[2] : "results/squaresolution.vtk";
   fem::write_vtk(output, mesh, z);
   std::cout << "Solution written to " << output << "\n";
+
+  if (u_exact) {
+    double max_error = 0.0;
+    for (std::size_t i = 0; i < N; i++)
+      max_error = std::max(max_error, std::abs(z[i] - (*u_exact)(points[i][0], points[i][1])));
+    std::cout << "Maximum error at the mesh points: " << max_error << "\n";
+  }
 }
