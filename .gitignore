@@ -1,9 +1,8 @@
-build/
-results/*
-!results/.gitkeep
-*.vtk
-*.vtu
+# Build outputs
+fem
+fem.exe
+solution.vtk
+
+# Editor settings
 .vscode/
 .idea/
-.cache/
-compile_commands.json
