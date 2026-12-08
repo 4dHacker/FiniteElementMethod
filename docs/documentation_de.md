@@ -78,6 +78,70 @@ $$4z_{E'}=fh^2\quad\Rightarrow\quad z_{E'}=\tfrac{fh^2}{4}$$
 
 ## 3. Lokale Matrix für ein beliebiges Dreieck
 
+In einem Gitter von Gmsh sieht jedes Dreieck anders aus. Deshalb berechnet das Programm die lokalen Beiträge nicht mit einer einzelnen Formel für die Koordinaten jedes Dreiecks, sondern bildet das Referenzdreieck auf jedes reale Dreieck ab.
+
+### Referenzdreieck und Basisfunktionen
+
+Das Referenzdreieck ist
+
+$$\hat T=\{(\hat x_1,\hat x_2):\hat x_1\geq 0,\ \hat x_2\geq 0,\ \hat x_1+\hat x_2\leq 1\}$$
+
+mit den Ecken $\hat y^0=(0,0)$, $\hat y^1=(1,0)$ und $\hat y^2=(0,1)$. Dazu gehören die linearen Basisfunktionen
+
+$$\hat\varphi_0(\hat x)=1-\hat x_1-\hat x_2,\qquad
+\hat\varphi_1(\hat x)=\hat x_1,\qquad
+\hat\varphi_2(\hat x)=\hat x_2.$$
+
+Jede Funktion ist an ihrer eigenen Ecke 1 und an den beiden anderen Ecken 0. Ihre konstanten Gradienten sind
+
+$$\hat\nabla\hat\varphi_0=(-1,-1),\qquad
+\hat\nabla\hat\varphi_1=(1,0),\qquad
+\hat\nabla\hat\varphi_2=(0,1).$$
+
+Diese Definitionen entsprechen `T_reference`, `phi_0`, `phi_1`, `phi_2` und `Gradients` in `src/main.cc`.
+
+### Abbildung auf ein Gitterdreieck
+
+Für ein Dreieck mit den globalen Eckkoordinaten $y^0=(x_0,y_0)$, $y^1=(x_1,y_1)$ und $y^2=(x_2,y_2)$ bildet die affine Abbildung
+
+$$\mu_T(\hat x)=B_T\hat x+b_T,\qquad
+B_T=\begin{pmatrix}x_1-x_0&x_2-x_0\\y_1-y_0&y_2-y_0\end{pmatrix},\qquad
+b_T=\begin{pmatrix}x_0\\y_0\end{pmatrix}$$
+
+das Referenzdreieck auf $T$ ab. Die Basisfunktion auf dem realen Dreieck ist $\varphi_i=\hat\varphi_i\circ\mu_T^{-1}$. Nach der Kettenregel wird ihr Gradient mit der invers transponierten Abbildungsmatrix transformiert:
+
+$$\nabla\varphi_i=B_T^{-T}\hat\nabla\hat\varphi_i.$$
+
+Die Determinante von $B_T$ skaliert Flächenintegrale: $dx=|\det B_T|\,d\hat x$. Der Code verlangt eine positive Determinante. Daher müssen die Dreiecksecken gegen den Uhrzeigersinn nummeriert sein; degenerierte oder anders orientierte Dreiecke werden abgewiesen.
+
+### Quadratur und lokale Beiträge
+
+Auf dem Referenzdreieck verwendet der Code die drei Quadraturpunkte
+
+$$\hat x^1=(\tfrac16,\tfrac16),\qquad
+\hat x^2=(\tfrac23,\tfrac16),\qquad
+\hat x^3=(\tfrac16,\tfrac23)$$
+
+mit jeweils dem Gewicht $\hat w_q=\tfrac16$. Diese Regel ist für Polynome bis zum Grad 2 exakt. Die Punkte werden mit $\mu_T$ auf das jeweilige Gitterdreieck abgebildet; dort wertet das Programm $K$ und $f$ aus.
+
+Mit $G_i=\nabla\varphi_i$ und $x_q=\mu_T(\hat x^q)$ berechnet der Code die lokale Steifigkeitsmatrix durch
+
+$$E_{ij}\approx\sum_{q=1}^3 \hat w_q\,K(x_q)\,(G_i\cdot G_j)\,\det(B_T).$$
+
+Die rechte Seite wird mit denselben Punkten und Gewichten angenähert:
+
+$$r_i\approx\sum_{q=1}^3 \hat w_q\,f(x_q)\,\hat\varphi_i(\hat x^q)\,\det(B_T).$$
+
+Für konstantes $K$ ist der Integrand der Steifigkeitsmatrix konstant, sodass die Quadratur dieses Integral exakt berechnet. Bei nichtpolynomialem oder höhergradigem $K$ beziehungsweise $f$ liefert die Quadratur eine Näherung.
+
+Beim Zusammensetzen in das globale Gleichungssystem werden $E_{ij}$ und $r_i$ den globalen Knotennummern des Dreiecks zugeordnet und zu den bisherigen Beiträgen addiert:
+
+$$A_{T[i],T[j]}\mathrel{+}=E_{ij},\qquad b_{T[i]}\mathrel{+}=r_i.$$
+
+So entsteht aus den Beiträgen aller Dreiecke das globale System $Az=b$.
+
+### Bisherige Fassung (unverändert; frühere Implementierung)
+
 In einem Gitter von Gmsh sieht jedes Dreieck anders aus, weshalb das Programm die lokale Matrix für ein Dreieck mit beliebigen Ecken $(x_0,y_0)$, $(x_1,y_1)$ und $(x_2,y_2)$ berechnen muss.
 
 Die Hutfunktion $\varphi_0$ ist auf der Kante zwischen Ecke 1 und Ecke 2 überall 0, weshalb ihr Gradient senkrecht auf dieser Kante steht, und seine Länge ist so gewählt, dass $\varphi_0$ an Ecke 0 den Wert 1 hat. Für die anderen beiden Ecken gilt das Muster entsprechend äquivalent, sodass gilt
