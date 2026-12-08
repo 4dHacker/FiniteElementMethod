@@ -92,7 +92,7 @@ $$\hat\varphi_0(\hat x)=1-\hat x_1-\hat x_2,\qquad
 \hat\varphi_1(\hat x)=\hat x_1,\qquad
 \hat\varphi_2(\hat x)=\hat x_2.$$
 
-Jede Funktion ist an ihrer eigenen Ecke 1 und an den beiden anderen Ecken 0. Ihre konstanten Gradienten sind
+Jede Funktion ist an ihrer eigenen Ecke 1 und an den beiden anderen Ecken 0. Ihre konstanten Gradienten sind entsprechend
 
 $$\hat\nabla\hat\varphi_0=(-1,-1),\qquad
 \hat\nabla\hat\varphi_1=(1,0),\qquad
@@ -102,7 +102,7 @@ Diese Definitionen entsprechen `T_reference`, `phi_0`, `phi_1`, `phi_2` und `Gra
 
 ### Abbildung auf ein Gitterdreieck
 
-Für ein Dreieck mit den globalen Eckkoordinaten $y^0=(x_0,y_0)$, $y^1=(x_1,y_1)$ und $y^2=(x_2,y_2)$ bildet die affine Abbildung
+Für ein Dreieck mit den globalen Eckkoordinaten $y^0=(x_0,y_0)$, $y^1=(x_1,y_1)$ und $y^2=(x_2,y_2)$ bildet die Abbildung
 
 $$\mu_T(\hat x)=B_T\hat x+b_T,\qquad
 B_T=\begin{pmatrix}x_1-x_0&x_2-x_0\\y_1-y_0&y_2-y_0\end{pmatrix},\qquad
@@ -140,47 +140,10 @@ $$A_{T[i],T[j]}\mathrel{+}=E_{ij},\qquad b_{T[i]}\mathrel{+}=r_i.$$
 
 So entsteht aus den Beiträgen aller Dreiecke das globale System $Az=b$.
 
-### Bisherige Fassung (unverändert; frühere Implementierung)
-
-In einem Gitter von Gmsh sieht jedes Dreieck anders aus, weshalb das Programm die lokale Matrix für ein Dreieck mit beliebigen Ecken $(x_0,y_0)$, $(x_1,y_1)$ und $(x_2,y_2)$ berechnen muss.
-
-Die Hutfunktion $\varphi_0$ ist auf der Kante zwischen Ecke 1 und Ecke 2 überall 0, weshalb ihr Gradient senkrecht auf dieser Kante steht, und seine Länge ist so gewählt, dass $\varphi_0$ an Ecke 0 den Wert 1 hat. Für die anderen beiden Ecken gilt das Muster entsprechend äquivalent, sodass gilt
-
-$$\nabla\varphi_i=\frac{1}{2|T|}\begin{pmatrix}\beta_i\\ \gamma_i\end{pmatrix},\qquad \beta=(y_1-y_2,\ y_2-y_0,\ y_0-y_1),\qquad \gamma=(x_2-x_1,\ x_0-x_2,\ x_1-x_0)$$
-
-mit der Fläche aus der Determinante
-
-$$|T|=\tfrac12\big|(x_1-x_0)(y_2-y_0)-(x_2-x_0)(y_1-y_0)\big|$$
-
-Für die lokale Matrix rechnen wir wie in 2. Gradient mal Gradient mal Fläche und bekommen
-
-$$A^{\text{lok}}_{ij}=|T|\,\nabla\varphi_i\cdot\nabla\varphi_j=\frac{\beta_i\beta_j+\gamma_i\gamma_j}{4|T|}$$
-
-Die Nummerierung der Ecken im oder gegen den Uhrzeigersinn ist zudem praktischerweise egal, weil sich das Vorzeichen im Produkt $\beta_i\beta_j$ bzw. $\gamma_i\gamma_j$ aufhebt.
-
-Setzt man zur Kontrolle das Referenzdreieck aus 2. ein, ist $\beta=(-h,\ h,\ 0)$, $\gamma=(-h,\ 0,\ h)$ und $|T|=\tfrac{h^2}{2}$, woraus z.B. $A^{\text{lok}}_{00}=1$, $A^{\text{lok}}_{01}=-\tfrac12$ und $A^{\text{lok}}_{12}=0$ folgt, was der Matrix aus der Handrechnung entspricht.
-
-Für die rechte Seite ist $f$ im Allgemeinen nicht konstant, weshalb das Programm $f$ im Schwerpunkt des Dreiecks auswertet
-
-$$b^{\text{lok}}_a\approx f(x_S, y_S)\cdot\tfrac{|T|}{3},\qquad (x_S,y_S)=\left(\tfrac{x_0+x_1+x_2}{3},\ \tfrac{y_0+y_1+y_2}{3}\right)$$
-
-was für konstantes $f$ wieder das Pyramidenvolumen aus 2. ergibt und sonst eine Näherung ist (Schwerpunktregel).
-
-Aussehen im Code:
-```cpp
-double area = 0.5 * std::abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0));
-
-double beta[3] = {y1-y2, y2-y0, y0-y1};
-double gamma[3] = {x2-x1, x0-x2, x1-x0};
-
-double c = f((x0 + x1 + x2) / 3.0, (y0 + y1 + y2) / 3.0)*area/3;
-...
-A_loc[i][j] = (beta[i] * beta[j] + gamma[i] * gamma[j]) / (4.0 * area);
-```
 
 ## 4. Ablauf des Programmes
 
-Der Ablauf in `src/main.cc` folgt nach dem vorgegebenen Algorithmus von Prof. Dr. Bastian, wobei die Initialisierung mit der Matrizengenerierung zusammengefallen ist (siehe 4.1).
+Der Ablauf in `src/main.cc` folgt nach dem vorgegebenen Algorithmus von Prof. Dr. Bastian.
 
 ### 4.0 Eingabe
 `fem2d` wird mit dem Pfad zur `.msh` und optional dem Pfad für die Ausgabe aufgerufen, z.B.
@@ -195,13 +158,39 @@ const auto& triangles = mesh.triangles;
 ```
 
 ### 4.1 Initialisierung
-Anstatt wie zunächst geplant durch alle Dreiecke zu gehen, die Felder der globalen Matrix ungleich 0 zu sammeln und die Struktur dann einzufrieren, ist diese Schleife im Code weggefallen, weil der Builder von hdnum mit `builder[a][b] += ...` einen Eintrag beim ersten Zugriff selbst anlegt. Die Struktur wird erst nach der Randbehandlung mit `builder.build()` eingefroren, weshalb am Anfang nur der Builder und die beiden Vektoren für $b$ und $z$ angelegt werden:
+Zunächst wird das referenze Dreieck `T_reference`, die basis functionen `phi_0`, `phi_1`, `phi_2`, sowie die gradienten `Gradients` definiert.
 ```cpp
-const std::size_t N = points.size();
-hdnum::SparseMatrix<double>::builder builder(N, N);
-hdnum::Vector<double> B(N, 0.0);
-hdnum::Vector<double> z(N, 0.0);
+const hdnum::DenseMatrix<double> T_reference = {{0.0, 0.0}, {1.0, 0.0}, {0.0, 1.0}};
+auto phi_0 = [](const auto& x) { return 1.0 - x[0] - x[1]; };
+auto phi_1 = [](const auto& x) { return x[0]; };
+auto phi_2 = [](const auto& x) { return x[1]; };
 ```
+```cpp
+const hdnum::DenseMatrix<double> Gradients = {{-1.0, -1.0}, { 1.0,  0.0}, { 0.0,  1.0}};
+```
+Danach werden die drei quadratur punkte und ihre gewichte, sowie die integral Näherung definiert. 
+```cpp
+const hdnum::DenseMatrix<double> x_hat = {{1.0 / 6.0, 1.0 / 6.0}, {2.0 / 3.0, 1.0 / 6.0}, {1.0 / 6.0, 2.0 / 3.0}};
+const hdnum::Vector<double> w = {1.0 / 6.0, 1.0 / 6.0, 1.0 / 6.0};      
+```
+```cpp   
+const std::size_t n_quad = x_hat.rowsize();
+auto approximate_integral = [&w, n_quad](const hdnum::Vector<double>& values) {
+  double sum = 0.0;
+  for (std::size_t q = 0; q < n_quad; q++)
+    sum += w[q] * values[q];
+  return sum;
+};
+```
+Die globale Matrix `A` wird als eine sparce matrix von HDNUM gespeichert. Dafür wird ein mal durch die Punkt Paare aller Dreicke gegangen und das entsprechende Matrizenelement wird gespeichert. Alle Elemente die nicht vorkommen sind null und mussen nicht berücksichtigt werden.
+```cpp
+for (const auto& T : triangles)     
+  for (int i = 0; i < 3; i++)
+    for (int j = 0; j < 3; j++)
+      builder.addEntry(T[i], T[j]);
+```
+
+eventuelles ToDo: mal ein vergleich machen zwischen beiden implementierungsformen, wie viel schneller das ist.
 
 ### 4.2 Matrizengenerierung
 Das Programm geht einmal durch alle Dreiecke, berechnet für jedes die lokale 3x3-Matrix und den lokalen 3er-Vektor wie in 3. und addiert die Werte an die passenden Stellen der globalen Matrix und von $b$, wobei `T[i]` die lokale Nummer $i$ in die globale Knotennummer übersetzt:
