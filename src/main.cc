@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <functional>
 #include <optional>
+#include <memory>
 #include "fem/mesh_reader.hh" // reads a .msh file and fills a Mesh object (defined in mesh.hh) for us to use here
 #include "fem/vtk_writer.hh" // writes the solution into a .vtk file for the visualization in ParaView
 #include "hdnum.hh"
@@ -271,9 +272,14 @@ int main(int argc, char** argv) {
 
 // Part 5: Solve the linear system. Done with AI   
 
-  // 5.1) solving A z = b via sparse LU decomposition
-  auto LU = hdnum::sparseLUDecomposition(A);
-  z = hdnum::sparseLUSolver(LU, b);
+  // 5.1) solving A z = b with the conjugate gradient method (CG) from hdnum, preconditioned with Jacobi (diagonal of A).
+  // CG improves z step by step and only needs matrix-vector products, which are cheap for a sparse matrix.
+  // It stops after at most 10000 steps or when the residual b - A z has dropped to 1e-10 of its initial size.
+  auto A_ptr = std::make_shared<hdnum::SparseMatrix<double>>(A);
+  auto jacobi = std::make_shared<hdnum::Jacobi<hdnum::SparseMatrix<double>>>(A_ptr);
+  hdnum::PCG<hdnum::SparseMatrix<double>> solver(A_ptr, jacobi, 10000, 1e-10);
+  solver.apply(b, z);
+  std::cout << "CG finished after " << solver.getDefects().size() << " iterations\n";
 
   // 5.2) writing solution for ParaView
   const std::string output = argc > 2 ? argv[2] : "results/solution.vtk";
