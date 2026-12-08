@@ -15,7 +15,7 @@ target_include_directories(fem INTERFACE ${CMAKE_SOURCE_DIR}/include)
 target_include_directories(fem SYSTEM INTERFACE ${CMAKE_SOURCE_DIR}/external/hdnum)
 target_compile_options(fem INTERFACE -Wall -Wextra)
 
-add_executable(fem2d src/main.cc)
+add_executable(fem2d src/main.cc src/simulation.cc)
 target_link_libraries(fem2d PRIVATE fem)
 
 enable_testing()
