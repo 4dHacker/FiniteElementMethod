@@ -18,6 +18,8 @@
 // 3. In order to view the results in ParaView, use "paraview results/*.vtk"
 
 
+// to do: instead of double x, use hdnum types, and use auto instead of double as an argument - assume input has operator[], pass in hdnum vectors
+
 // Part 0: Example functions: source term f, boundary values g and the exact solution u_exact (with -Δu = f, used for the error comparison)
 
   constexpr double pi = std::numbers::pi;
@@ -86,6 +88,7 @@ int main(int argc, char** argv) {
   // 3.1) Check: Output the number of points and triangles to check that the mesh was read correctly
   std::cout << points.size() << " points, " << triangles.size() << " triangles\n";
 
+  // to do: remove 3.2
   // 3.2) Create a reference triangle "T_reference" with normalized corners (0, 0), (1, 0) and (0, 1) - our fixed reference element
   const hdnum::DenseMatrix<double> T_reference = {{0.0, 0.0}, {1.0, 0.0}, {0.0, 1.0}};
 
@@ -95,7 +98,7 @@ int main(int argc, char** argv) {
   auto phi_2 = [](const auto& x) { return x[1]; };
   // all three are lambda functions (therefore auto) and return the value of the plane at a point x of T_reference
 
-
+  // to do: remove 3.4
   // 3.4) Check: Each plane should be 1 at its own corner and 0 at the other two
   const bool phi_0_works = phi_0(T_reference[0]) == 1.0 && phi_0(T_reference[1]) == 0.0 && phi_0(T_reference[2]) == 0.0;     // Does phi_0 work?
   const bool phi_1_works = phi_1(T_reference[0]) == 0.0 && phi_1(T_reference[1]) == 1.0 && phi_1(T_reference[2]) == 0.0;     // Does phi_1 work?
@@ -105,6 +108,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
+  // to do: gradients on vectors as they need to be trasnformed with the jacobian, and we want do do that with matrix and vectors / hdnum operators
   // 3.5) Using our three phi values, we define their gradients: (mathematically they are constant vectors)
   const hdnum::DenseMatrix<double> Gradients = {{-1.0, -1.0},   // gradient of phi_0 = 1 - x_0 - x_1
                                                  { 1.0,  0.0},   // gradient of phi_1 = x_0
@@ -114,9 +118,11 @@ int main(int argc, char** argv) {
   // The program can't calculate the integral of an arbitrary f exactly, so we need to approximate the integral calculation using sums
 
     // a) Define the three quadrature points and their weights
+    // to do: quadrature points as vectors, not as DenseMatrix
     const hdnum::DenseMatrix<double> x_hat = {{1.0 / 6.0, 1.0 / 6.0}, {2.0 / 3.0, 1.0 / 6.0}, {1.0 / 6.0, 2.0 / 3.0}};     // x_hat collects the points
     const hdnum::Vector<double> w = {1.0 / 6.0, 1.0 / 6.0, 1.0 / 6.0};      // w collects the weights
 
+    // To do: quadrature points as the outher most loop -> omit this integral as seperate function and do it with a loop instead
     // b) Define the integral approximation: It is exact for polynomials up to degree 2
     const std::size_t n_quad = x_hat.rowsize();
     auto approximate_integral = [&w, n_quad](const hdnum::Vector<double>& values) {
@@ -190,14 +196,16 @@ int main(int argc, char** argv) {
       std::vector<hdnum::Vector<double>> TransformedGradients(3, hdnum::Vector<double>(2));
       
       for (int i = 0; i < 3; i++) {
-        const hdnum::Vector<double> G_hat = {Gradients[i][0], Gradients[i][1]};
-        B_T_transposed_inverse.mv(TransformedGradients[i], G_hat);
+        const hdnum::Vector<double> G_hat = {Gradients[i][0], Gradients[i][1]};   // to do: directly store as std::vectors of hdnum
+        B_T_transposed_inverse.mv(TransformedGradients[i], G_hat);    // to do: use overloaded operators and then matrix * vectors -> hdnum function
       }
 
       // d2) Map the quadrature points into the real triangle using x_q = B_T x_hat_q + b_T, 
       // and store them in x_real (see e) and f))
       hdnum::DenseMatrix<double> x_real(n_quad, 2);
     
+      // to do: again rewrite with hdnum operators, as in B times (x + b)
+      // prepare code for expression overload x = (a * y) + (b * z)
       for (std::size_t q = 0; q < n_quad; q++) {
         const hdnum::Vector<double> xq_hat = {x_hat[q][0], x_hat[q][1]};
         hdnum::Vector<double> xq(2);
@@ -235,7 +243,8 @@ int main(int argc, char** argv) {
 
       for (int i = 0; i < 3; i++) {
         hdnum::Vector<double> values(n_quad);
-      
+        // to do: inner loops don't work for non-linear quadrature points with new jacobian
+        // -> change to outher most loop
         for (std::size_t q = 0; q < n_quad; q++)
           values[q] = f_q[q] * Phi[i][q];
 
