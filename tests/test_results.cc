@@ -6,16 +6,18 @@
 #include "fem/mesh_reader.hh"
 #include "fem/vtk_writer.hh"
 
+
 int main(int argc, char** argv) {
   if (argc != 3) {
     std::cerr << "Usage: " << argv[0] << " mesh.msh error.vtk\n";
     return 1;
   }
 
-  // Select the exact solution matching example_problem in fem/example_problem.hh.
   const auto exact = fem::u_lshape;
   const fem::Mesh mesh = fem::read_gmsh_msh(argv[1]);
-  const auto solution = fem::solve(mesh, fem::example_problem);
+  const fem::Problem problem{fem::f_lshape, fem::g_lshape,
+                             [](double, double) { return 1.0; }};
+  const auto solution = fem::solve(mesh, problem);
   hdnum::Vector<double> errors(mesh.points.size(), 0.0);
   double max_error = 0.0;
   for (std::size_t i = 0; i < mesh.points.size(); ++i) {
@@ -27,3 +29,6 @@ int main(int argc, char** argv) {
   std::cout << "Maximum error at the mesh points: " << max_error << "\n";
   std::cout << "Error written to " << argv[2] << "\n";
 }
+
+// cmake --build build --target test_results && ctest --test-dir build -R '^l_shape_results$' --output-on-failure
+// ./build/tests/test_results meshes/l_shape.msh build/tests/l_shape_error.vtk

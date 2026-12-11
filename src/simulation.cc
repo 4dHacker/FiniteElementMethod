@@ -54,7 +54,7 @@ hdnum::Vector<double> fem::solve(const Mesh& mesh, const Problem& problem) {
       return w * values;
     };
 
-
+//quadratuture point as outermost point. Ommit integral as abstraction
 
 // Part 4: Element assembly loop
 

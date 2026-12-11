@@ -37,6 +37,6 @@ inline const auto f_lshape = [](double x, double y) {
 };
 
 // Select the same source, boundary values and diffusion coefficient for both programs.
-inline const Problem example_problem{f_disk, g_disk, [](double, double) { return 1.0; }};
+inline const Problem example_problem{f_lshape, g_lshape, [](double, double) { return 1.0; }};
 
 }
