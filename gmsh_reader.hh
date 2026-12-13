@@ -4,7 +4,7 @@
 // and returns exactly the data used in the handout "Minimal Finite Element
 // Formulation":
 //
-//   X[i]        coordinates (x_0, x_1) of vertex i,            0 <= i < n
+//   X[i]        coordinates (x_0, x_1) of vertex i (an hdnum vector), 0 <= i < n
 //   g[k][p]     global number of local corner p of triangle k, 0 <= k < m, 0 <= p < 3
 //   boundary[i] true if vertex i lies on the boundary of the domain
 //
@@ -30,10 +30,12 @@
 #include <utility>
 #include <vector>
 
+#include "hdnum.hh"
+
 // The three lists that describe a mesh, bundled together.
 struct Mesh
 {
-    std::vector<std::array<double, 2>> X;  // vertex coordinates
+    std::vector<hdnum::Vector<double>> X;  // vertex coordinates, X[i] = (x_0, x_1)
     std::vector<std::array<int, 3>> g;     // three vertex numbers per triangle
     std::vector<bool> boundary;            // is vertex i on the boundary?
 };
@@ -54,7 +56,7 @@ std::map<int, int> tag_to_index;
 void add_vertex(Mesh& mesh, int tag, double x, double y)
 {
     tag_to_index[tag] = mesh.X.size();
-    mesh.X.push_back({x, y});
+    mesh.X.push_back(hdnum::Vector<double>{x, y});
     mesh.boundary.push_back(false);  // corrected later by boundary lines
 }
 
@@ -233,9 +235,9 @@ Mesh read_mesh(std::string filename)
     // If a triangle is clockwise, swapping two corners fixes this.
     for (int k = 0; k < (int)mesh.g.size(); k++)
     {
-        std::array<double, 2> y0 = mesh.X[mesh.g[k][0]];
-        std::array<double, 2> y1 = mesh.X[mesh.g[k][1]];
-        std::array<double, 2> y2 = mesh.X[mesh.g[k][2]];
+        hdnum::Vector<double> y0 = mesh.X[mesh.g[k][0]];
+        hdnum::Vector<double> y1 = mesh.X[mesh.g[k][1]];
+        hdnum::Vector<double> y2 = mesh.X[mesh.g[k][2]];
         double det = (y1[0] - y0[0]) * (y2[1] - y0[1]) - (y2[0] - y0[0]) * (y1[1] - y0[1]);
         if (det == 0)
             mesh_error("triangle " + std::to_string(k) + " has zero area");
