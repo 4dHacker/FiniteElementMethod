@@ -22,35 +22,46 @@
 
 // Part 0: Example functions: source term f, boundary values g and the exact solution u_exact (with -Δu = f, used for the error comparison)
 
-  constexpr double pi = std::numbers::pi;
+constexpr double pi = std::numbers::pi;
 
-  // 0.1) First example, use with square.msh: f is a product of two sine functions -> the result should look like a hill with a square base
-  auto f_square = [](double x, double y) { return 2.0 * pi * pi * std::sin(pi * x) * std::sin(pi * y); };
-  auto u_square = [](double x, double y) { return std::sin(pi * x) * std::sin(pi * y); };
-  auto g_square = u_square;
+// 0.1) First example, use with square.msh: f is a product of two sine functions -> the result should look like a hill with a square base
+auto f_square = [](double x, double y) { return 2.0 * pi * pi * std::sin(pi * x) * std::sin(pi * y); };
+auto u_square = [](double x, double y) { return std::sin(pi * x) * std::sin(pi * y); };
+auto g_square = u_square;
 
-  // 0.2) Second example, use with disk.msh: here f(x, y) = 4 is a constant function -> the result should look like a rotationally symmetric dome
-  auto f_disk = [](double, double) { return 4.0; };
-  auto u_disk = [](double x, double y) { return 1.0 - x * x - y * y; };  
-  auto g_disk = u_disk;
+// 0.2) Second example, use with disk.msh: here f(x, y) = 4 is a constant function -> the result should look like a rotationally symmetric dome
+auto f_disk = [](double, double) { return 4.0; };
+auto u_disk = [](double x, double y) { return 1.0 - x * x - y * y; };  
+auto g_disk = u_disk;
 
-  // 0.3) Third example, use with l_shape.msh
-  // f is the negative Laplacian of a polynomial. The domain is L-shaped in the xy-plane, but the result shows two hills and a valley:
-  
-    // a) Define p(t) = t * (1-t) * (t-1/2)
-    const auto p = [](double t) { return t * (1.0 - t) * (t - 0.5); };
-    
-    // b) Define p''(t) = 3 - 6t 
-    const auto p_second = [](double t) { return 3.0 - 6.0 * t; };
-    
-    // c) Let u(x, y) = p(x) * p(y)
-    auto u_lshape = [](double x, double y) { return p(x) * p(y); };
-    auto g_lshape = u_lshape;     // In this example, the boundary values g are taken from the exact solution u, but that's not a given
+// 0.3) Third example, use with l_shape.msh
+// f is the negative Laplacian of a polynomial. The domain is L-shaped in the xy-plane, but the result shows two hills and a valley:
 
-    // d) Then, define f = - Δu(x, y) = - (p''(x) * p(y) + p(x) * p''(y))
-    auto f_lshape = [](double x, double y) {
-      return -(p_second(x) * p(y) + p(x) * p_second(y));
-    };
+// a) Define p(t) = t * (1-t) * (t-1/2)
+const auto p = [](double t) { return t * (1.0 - t) * (t - 0.5); };
+
+// b) Define p''(t) = 3 - 6t 
+const auto p_second = [](double t) { return 3.0 - 6.0 * t; };
+
+// c) Let u(x, y) = p(x) * p(y)
+auto u_lshape = [](double x, double y) { return p(x) * p(y); };
+auto g_lshape = u_lshape;     // In this example, the boundary values g are taken from the exact solution u, but that's not a given
+
+// d) Then, define f = - Δu(x, y) = - (p''(x) * p(y) + p(x) * p''(y))
+auto f_lshape = [](double x, double y) {
+  return -(p_second(x) * p(y) + p(x) * p_second(y));
+};
+
+// 0.4) Fourth example to test homogenous mixed homogenous boundary conditions on a square domain
+const auto u_square_mixed_zero_flux = [](double x, double) {
+  return std::sin(std::numbers::pi * x / 2.0);
+};
+const auto f_square_mixed_zero_flux = [](double x, double y) {
+  return (std::numbers::pi * std::numbers::pi / 4.0) *
+         u_square_mixed_zero_flux(x, y);
+};
+const auto g_square_mixed_zero_flux = [](double, double) { return 0.0; };
+const auto h_square_mixed_zero_flux = [](double, double) { return 0.0; };
 
 
 
@@ -71,14 +82,15 @@ int main(int argc, char** argv) {
   const auto& points = mesh.points;
   const auto& triangles = mesh.triangles;
   const auto& on_boundary = mesh.on_boundary;      // on_boundary[i] is true if point i lies on the boundary
-  
+  const auto& on_boundary_dirichlet = mesh.on_boundary_dirichlet;
+  const auto& on_boundary_neumann = mesh.on_boundary_neumann;
 
 
   
 // Part 2: Enter f, g and K here in this Code. K can become variable as we assess it with the quadrature points
-  auto f = f_lshape;
-  auto g = g_lshape;
-  std::optional<std::function<double(double, double)>> u_exact = u_lshape;    // exact solution for the error comparison; if unknown, write u_exact = std::nullopt;
+  auto f = f_square_mixed_zero_flux;
+  auto g = g_square_mixed_zero_flux;
+  std::optional<std::function<double(double, double)>> u_exact = u_square_mixed_zero_flux;    // exact solution for the error comparison; if unknown, write u_exact = std::nullopt;
   auto K = [](double, double) { return 1.0; };      // diffusion coefficient K for -∇·(K(x) ∇u(x)) = f, here set as 1
 
 
@@ -266,7 +278,7 @@ int main(int argc, char** argv) {
   for (auto row = A.begin(); row != A.end(); ++row) {
     const std::size_t i = row.index();
     
-    if (on_boundary[i]) {
+    if (on_boundary_dirichlet[i]) {
       b[i] = g(points[i][0], points[i][1]);         // right hand side of the new equation z_i = g(x_i)
       for (auto entry = row.begin(); entry != row.end(); ++entry) {   // go through all entries a_ij of row i that are not zero
         const std::size_t j = entry.index();
@@ -297,9 +309,19 @@ int main(int argc, char** argv) {
 
   // 5.3) If the exact solution is known, compare it with z at every mesh point and print the largest difference
   if (u_exact) {
+    hdnum::Vector<double> errors(mesh.points.size(), 0.0);
+    hdnum::Vector<double> exact_solution(mesh.points.size(), 0.0);
     double max_error = 0.0;
-    for (std::size_t i = 0; i < N; i++)
-      max_error = std::max(max_error, std::abs(z[i] - (*u_exact)(points[i][0], points[i][1])));
+    for (std::size_t i = 0; i < N; i++) {
+      exact_solution[i] = (*u_exact)(points[i][0], points[i][1]);
+      errors[i] = std::abs(z[i] - exact_solution[i]);
+      max_error = std::max(max_error, errors[i]);
+    }
     std::cout << "Maximum error at the mesh points: " << max_error << "\n";
+    fem::write_vtk("results/error.vtk", mesh, errors);
+    std::cout << "Error written to results/error.vtk\n";
+    fem::write_vtk("results/exact_solution.vtk", mesh, exact_solution);
+    std::cout << "Exact solution written to results/exact_solution.vtk\n";
+    
   }
 }
