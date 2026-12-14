@@ -14,30 +14,13 @@
 #include "fem/vtk_writer.hh"
 
 namespace {
-std::string result_timestamp() {
-  const std::time_t now = std::chrono::system_clock::to_time_t(
-      std::chrono::system_clock::now());
-  const std::tm* local_time = std::localtime(&now);
-  if (local_time == nullptr) {
-    throw std::runtime_error("Cannot determine local time for result filenames");
-  }
 
-  std::ostringstream timestamp;
-  timestamp << std::put_time(local_time, "%H-%M_%d-%m");
-  return timestamp.str();
-}
-
-std::string add_timestamp(const std::string& path,
-                          const std::string& timestamp) {
+std::string ot(const std::string& path) {
   const std::filesystem::path output_path(path);
   return (output_path.parent_path() /
-          (output_path.stem().string() + "_" +
+          (output_path.stem().string() +
            output_path.extension().string()))
       .string();
-  /* return (output_path.parent_path() /
-          (output_path.stem().string() + "_" + timestamp +
-           output_path.extension().string()))
-      .string();*/
 }
 
 template <typename ExactSolution>
@@ -148,9 +131,8 @@ int main(int argc, char** argv) {
     std::cout << "Point " << i << " boundary: " << mesh.on_boundary[i] << " dirichlet: " << mesh.on_boundary_dirichlet[i] << " neumann: " << mesh.on_boundary_neumann[i] << "\n";
   }
   const auto solution = fem::solve(mesh, fem::example_problem);
-  const std::string timestamp = result_timestamp();
-  const std::string output = add_timestamp(
-      argc > 2 ? argv[2] : "results/solution.vtk", timestamp);
+  const std::string output = ot(
+      argc > 2 ? argv[2] : "results/solution.vtk");
   fem::write_vtk(output, mesh, solution);
   std::cout << "Solution written to " << output << "\n";
 }
