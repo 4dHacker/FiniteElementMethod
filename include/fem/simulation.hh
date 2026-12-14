@@ -13,6 +13,7 @@ struct Problem {
   ScalarFunction f;
   ScalarFunction g;
   ScalarFunction K;
+  ScalarFunction h = [](double, double) { return 0.0; };
 };
 
 hdnum::Vector<double> solve(const Mesh& mesh, const Problem& problem);

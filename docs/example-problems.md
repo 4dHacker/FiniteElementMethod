@@ -60,3 +60,56 @@ cmake --build build --target fem2d
 ./build/fem2d meshes/disk.msh results/disk.vtk
 paraview results/disk.vtk
 ```
+
+## Mixed Dirichlet and Neumann boundaries
+
+The unit-square mesh `meshes/square_mixed.msh` is generated from
+`meshes/square_mixed.geo`:
+
+```bash
+gmsh -2 -format msh2 meshes/square_mixed.geo -o meshes/square_mixed.msh
+```
+
+The mesh labels boundary **edges** with Gmsh physical curves: `Dirichlet`
+(physical tag 1) on the left side, and `Neumann` (physical tag 2) on the
+other three sides. The triangles belong to the `domain` physical surface
+(tag 3). In MSH 2.2, the first tag of each element is its physical tag.
+
+Run either mixed problem with:
+
+```bash
+./build/fem2d --example square_mixed
+./build/fem2d --example square_mixed_zero_flux
+```
+
+The `square_mixed` example uses Ω = (0,1)² and K = 1:
+
+- `-Δu = 0` in Ω.
+- `u = 0` on the left edge, x = 0.
+- `∇u · n = 1` on the right edge, x = 1.
+- `∇u · n = 0` on the top and bottom edges.
+
+Here `n` is the outward unit normal. The exact solution is `u(x,y) = x`,
+which is representable exactly by P1 elements.
+
+The `square_mixed_zero_flux` example uses the same boundary partition, but
+prescribes zero flux on all Neumann edges. Its exact solution is
+`u(x,y) = sin(πx/2)`, with source `f(x,y) = (π²/4) sin(πx/2)`. It vanishes
+on x = 0, has zero normal derivative on x = 1, and is independent of y, so
+the normal derivative is also zero on the top and bottom edges.
+
+For both examples, the weak form has `+∫Γ_N h v ds` on the right-hand side,
+where `h = ∇u · n` for K = 1. Vertices shared by Dirichlet and Neumann edges
+are constrained by the Dirichlet condition; boundary type is assigned to
+edges, not exclusively to vertices.
+
+The mesh reader recognizes `Dirichlet` and `Neumann` physical curve names
+(case-insensitive) in MSH 2.x and 4.x files. It stores both the edges and
+vertex flags for each type; a shared corner belongs to both. For legacy meshes
+without either name, all line elements are treated as Dirichlet. If either
+name is present, every line element must have exactly one of these types;
+unclassified or conflicting edges are rejected.
+
+The solver applies Dirichlet conditions only at Dirichlet vertices and
+assembles the Neumann edge integral. Zero-flux edges need no special boundary
+load because their Neumann contribution is zero.

@@ -11,6 +11,11 @@ add_test(
   COMMAND test_mesh_reader
     ${CMAKE_SOURCE_DIR}/meshes/square.msh
     ${CMAKE_CURRENT_SOURCE_DIR}/data/minimal_v4.msh
+    ${CMAKE_SOURCE_DIR}/meshes/square_mixed.msh
+    ${CMAKE_CURRENT_SOURCE_DIR}/data/mixed_v4.msh
+    ${CMAKE_CURRENT_SOURCE_DIR}/data/mixed_unclassified_v2.msh
+    ${CMAKE_SOURCE_DIR}/meshes/disk.msh
+    ${CMAKE_CURRENT_SOURCE_DIR}/data/mixed_conflicting_v4.msh
 )
 
 add_executable(test_results test_results.cc ../src/simulation.cc)
@@ -20,4 +25,11 @@ add_test(
   COMMAND test_results
     ${CMAKE_SOURCE_DIR}/meshes/l_shape.msh
     ${CMAKE_CURRENT_BINARY_DIR}/l_shape_error.vtk
+)
+
+add_executable(test_mixed_results test_mixed_results.cc ../src/simulation.cc)
+target_link_libraries(test_mixed_results PRIVATE fem)
+add_test(
+  NAME mixed_results
+  COMMAND test_mixed_results ${CMAKE_SOURCE_DIR}/meshes/square_mixed.msh
 )

@@ -1,6 +1,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <cmath>
 
 #include "fem/simulation.hh"
 #include "hdnum.hh"
@@ -8,10 +9,13 @@
 hdnum::Vector<double> fem::solve(const Mesh& mesh, const Problem& problem) {
   const auto& points = mesh.points;
   const auto& triangles = mesh.triangles;
-  const auto& on_boundary = mesh.on_boundary;      // on_boundary[i] is true if point i lies on the boundary
+  const auto& on_boundary = mesh.on_boundary;
+  const auto& on_boundary_dirichlet = mesh.on_boundary_dirichlet;
+  const auto& on_boundary_neumann = mesh.on_boundary_neumann;
   const auto& f = problem.f;
   const auto& g = problem.g;
   const auto& K = problem.K;
+  const auto& h = problem.h;
 
 // Part 3: Prepare the matrix implementation: (1) Reference element, (2) shape functions and (3) quadrature on the reference element
 
@@ -178,14 +182,33 @@ hdnum::Vector<double> fem::solve(const Mesh& mesh, const Problem& problem) {
     }
   }
 
+  // Neumann data contributes the boundary integral ∫_ΓN h v ds.
+  constexpr double inv_sqrt_three = 0.57735026918962576451;
+  for (const auto& edge : mesh.neumann_edges) {
+    const auto& y0 = points[edge[0]];
+    const auto& y1 = points[edge[1]];
+    const double dx = y1[0] - y0[0];
+    const double dy = y1[1] - y0[1];
+    const double edge_length = std::hypot(dx, dy);
+
+    for (const double t : {0.5 * (1.0 - inv_sqrt_three),
+                           0.5 * (1.0 + inv_sqrt_three)}) {
+      const double x = (1.0 - t) * y0[0] + t * y1[0];
+      const double y = (1.0 - t) * y0[1] + t * y1[1];
+      const double contribution = 0.5 * edge_length * h(x, y);
+      b[edge[0]] += contribution * (1.0 - t);
+      b[edge[1]] += contribution * t;
+    }
+  }
+
   // 4.4) Dirichlet boundary condition u = g: For every point i on the boundary, we take the SparseMatrix A 
   // and replace the respective equation by z_i = g(x_i)
 
   for (auto row = A.begin(); row != A.end(); ++row) {
     const std::size_t i = row.index();
     
-    if (on_boundary[i]) {
-      b[i] = g(points[i][0], points[i][1]);         // right hand side of the new equation z_i = g(x_i)
+    if (on_boundary_dirichlet[i]) {
+      b[i] = 0;// g(points[i][0], points[i][1]);         // right hand side of the new equation z_i = g(x_i)
       for (auto entry = row.begin(); entry != row.end(); ++entry) {   // go through all entries a_ij of row i that are not zero
         const std::size_t j = entry.index();
         if (j != i) b[j] -= A.get(j, i) * b[i];     // move the known value a_ji * g(x_i) to the right hand side of equation j ...
@@ -207,6 +230,9 @@ hdnum::Vector<double> fem::solve(const Mesh& mesh, const Problem& problem) {
   hdnum::PCG<hdnum::SparseMatrix<double>> solver(A_ptr, jacobi, 10000, 1e-10);
   solver.apply(b, z);
   std::cout << "CG finished after " << solver.getDefects().size() << " iterations\n";
+  for (std::size_t i = 0; i < mesh.on_boundary.size(); ++i) {
+    std::cout << "Point " << i << " boundary: " << mesh.on_boundary[i] << " dirichlet: " << mesh.on_boundary_dirichlet[i] << " neumann: " << mesh.on_boundary_neumann[i] << "\n";
+  }
 
   return z;
 }

@@ -36,6 +36,27 @@ inline const auto f_lshape = [](double x, double y) {
   return -(p_second(x) * p(y) + p(x) * p_second(y));
 };
 
+// Mixed square: u = x with u = 0 on x = 0 and du/dn = 1 on x = 1, 0 on y = 0, 1.
+// The Neumann data is h = grad(u) dot n on the Neumann edges (K = 1).
+inline const auto f_square_mixed = [](double, double) { return 0.0; };
+inline const auto u_square_mixed = [](double x, double) { return x; };
+inline const auto g_square_mixed = u_square_mixed;
+inline const auto h_square_mixed = [](double x, double) {
+  return x == 1.0 ? 1.0 : 0.0;
+};
+
+// Mixed square: u = sin(pi*x/2) has u = 0 on x = 0 and zero normal flux
+// on x = 1 and the horizontal edges.
+inline const auto u_square_mixed_zero_flux = [](double x, double) {
+  return std::sin(std::numbers::pi * x / 2.0);
+};
+inline const auto f_square_mixed_zero_flux = [](double x, double y) {
+  return (std::numbers::pi * std::numbers::pi / 4.0) *
+         u_square_mixed_zero_flux(x, y);
+};
+inline const auto g_square_mixed_zero_flux = [](double, double) { return 0.0; };
+inline const auto h_square_mixed_zero_flux = [](double, double) { return 0.0; };
+
 // Select the same source, boundary values and diffusion coefficient for both programs.
 inline const Problem example_problem{f_lshape, g_lshape, [](double, double) { return 1.0; }};
 
