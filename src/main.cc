@@ -28,14 +28,12 @@ void run_example(const std::string& name, const fem::Problem& problem,
                  ExactSolution exact, const std::string& mesh_name = "") {
   const std::string mesh_path =
       "meshes/" + (mesh_name.empty() ? name : mesh_name) + ".msh";
-  const std::string timestamp = result_timestamp();
   const std::string solution_path =
-      add_timestamp("results/" + name + "_solution.vtk", timestamp);
+      ot("results/" + name + "_solution.vtk");
   const std::string exact_path =
-      add_timestamp("results/exact_values/" + name + "_exact.vtk", timestamp);
+      ot("results/exact_values/" + name + "_exact.vtk");
   const std::string error_path =
-      add_timestamp("results/error_values/" + name + "_absolute_error.vtk",
-                    timestamp);
+      ot("results/error_values/" + name + "_absolute_error.vtk");
 
   const fem::Mesh mesh = fem::read_gmsh_msh(mesh_path);
   const auto solution = fem::solve(mesh, problem);
